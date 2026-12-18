@@ -6,13 +6,9 @@ Mac 上的桌面 Agent 状态助手。它读取本机 Codex、Antigravity、Zcod
 
 ## 实机画面
 
-每一行先显示任务状态，再显示用量。有任务时显示数字，没有任务时显示「空闲」。
+每一行先显示任务状态，再显示用量。有任务时显示数字，没有任务时显示「空闲」。Codex 和 Antigravity 显示 5 小时额度与周额度，Grok Build 显示一个百分比。Zcode 显示编码套餐是否可用（`PLAN` 或 `NOPLAN`）。Cursor 显示订阅档，例如 `ULTRA`。Claude Code 和 OMP 不显示用量。底栏左边是 Wi-Fi，右边是蓝牙。
 
-![任务页：Codex、Cursor、Grok Build 各有 1 个进行中的任务](微信图片_20261218173834_327_2014.jpg)
-
-用量跟在任务状态后面。Codex、Antigravity、Grok Build 显示已用百分比。Zcode 显示编码套餐是否可用（`PLAN` 或 `NOPLAN`）。Cursor 显示订阅档，例如 `ULTRA`。Claude Code 和 OMP 不显示用量。
-
-![用量页：Codex 7%，Antigravity 62%，Zcode PLAN，Cursor ULTRA，Grok Build 4%](微信图片_20261218173836_328_2014.jpg)
+![同一页：任务状态、双额度，以及 Wi-Fi 已连和蓝牙广播](board.jpg)
 
 某个任务结束时，任务页对应的一行会改成项目文件夹名，并显示「本轮结束」，大约停留 20 秒，然后回到剩余任务数。查不到新数据时，保留上一次的状态和用量。
 
