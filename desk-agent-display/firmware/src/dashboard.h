@@ -19,6 +19,7 @@ struct ViewRow {
   char done[kMaxLabel + 1];
   const char* state_zh;
   uint8_t pct;
+  uint8_t week;
   uint8_t active;
 };
 
@@ -43,6 +44,9 @@ class Dashboard {
  public:
   Dashboard();
   void apply(const Snapshot& snapshot, uint32_t now_ms);
+  bool reaffirm(const Snapshot& snapshot, uint32_t now_ms);
+  void hold_link(const char* sync_zh, uint32_t now_ms);
+  void blank_link();
   void tick(uint32_t now_ms);
   void button(bool down, uint32_t now_ms);
   View view(uint32_t now_ms) const;
@@ -79,6 +83,7 @@ class Dashboard {
   bool have_painted_;
   bool painted_stale_;
   bool painted_connected_;
-  uint8_t page_offset_;
   uint8_t painted_page_;
+  bool hold_;
+  char hold_zh_[32];
 };

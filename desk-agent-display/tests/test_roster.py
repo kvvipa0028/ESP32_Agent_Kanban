@@ -57,11 +57,16 @@ AGY = {
         "data": {
             "groups": [
                 {
+                    "name": "Gemini Models",
                     "buckets": [
-                        {"remaining_fraction": 0.5},
-                        {"remaining_fraction": 0.8},
-                    ]
-                }
+                        {"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.5},
+                        {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.8},
+                    ],
+                },
+                {
+                    "name": "Claude and GPT models",
+                    "buckets": [{"remaining_fraction": 0.1}],
+                },
             ]
         }
     }
@@ -71,10 +76,23 @@ AGY = {
 class RosterTest(unittest.TestCase):
     def test_usage_percentages_come_from_named_meters(self):
         parsed = pct_from_omp(OMP)
-        self.assertEqual(parsed["codex"], 5)
+        self.assertEqual(parsed["codex"], {"h": 2, "w": 5})
         self.assertEqual(parsed["grok"], 4)
-        self.assertEqual(pct_from_agy(AGY), 50)
+        self.assertEqual(pct_from_agy(AGY), {"h": 50, "w": 20})
         self.assertIsNone(pct_from_agy({}))
+        claude_only = {
+            "command": {
+                "data": {
+                    "groups": [
+                        {
+                            "name": "Claude and GPT models",
+                            "buckets": [{"remaining_fraction": 0.1}],
+                        }
+                    ]
+                }
+            }
+        }
+        self.assertIsNone(pct_from_agy(claude_only))
 
     def test_seven_rows_keep_order_and_do_not_invent_percent(self):
         installed = {"codex", "agy", "zcode", "cursor", "grok", "omp", "claude"}
@@ -96,8 +114,10 @@ class RosterTest(unittest.TestCase):
         meters = {"zcode": "PLAN", "cursor": "ULTRA", "claude": "HIDDEN"}
         rows, counts = build_rows(pcts, states, meters)
         self.assertEqual([row["label"] for row in rows], [label for _agent, label in ROSTER])
-        self.assertEqual(rows[0]["pct"], 5)
+        self.assertEqual(rows[0]["pct"], 2)
+        self.assertEqual(rows[0]["w"], 5)
         self.assertEqual(rows[1]["pct"], 50)
+        self.assertEqual(rows[1]["w"], 20)
         self.assertNotIn("pct", rows[2])
         self.assertEqual(rows[2]["meter"], "PLAN")
         self.assertNotIn("pct", rows[3])
@@ -112,8 +132,9 @@ class RosterTest(unittest.TestCase):
         encoded = encode_snapshot(snapshot)
         self.assertLessEqual(len(encoded.encode("utf-8")), 1024)
         text = format_snapshot(snapshot)
-        self.assertIn("IDLE Codex codex 空闲 5%", text)
-        self.assertIn("RUN GrokBuild grok 进行中 4%", text)
+        self.assertIn("IDLE Codex codex 空闲 5h   2% W   5%", text)
+        self.assertIn("IDLE Antigravity agy 空闲 5h  50% W  20%", text)
+        self.assertIn("RUN GrokBuild grok 进行中   4%", text)
         self.assertIn("IDLE Zcode zcode 空闲 PLAN", text)
         self.assertIn("IDLE Cursor cursor 空闲 ULTRA", text)
         self.assertNotIn("ClaudeCode claude 空闲 ", text)

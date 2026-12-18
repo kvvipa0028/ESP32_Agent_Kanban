@@ -7,3 +7,9 @@ __pycache__/
 *.sqlite-journal
 *.sqlite-wal
 .DS_Store
+relay/config.json
+*.env
+*.pem
+*.key
+*.token
+tokens.txt

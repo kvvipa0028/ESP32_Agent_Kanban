@@ -1,4 +1,8 @@
+#include "line_split.h"
 #include "link_engine.h"
+#include "relay_decode.h"
+#include "relay_session.h"
+#include "wifi_setup.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -309,6 +313,7 @@ static void test_roster_pct_and_idle(void) {
   View live = engine.view(10);
   CHECK(live.row_count == 7);
   CHECK(live.rows[0].pct == 5);
+  CHECK(live.rows[0].week == 255);
   CHECK(strcmp(live.rows[0].state_zh, "空闲") == 0);
   CHECK(live.rows[2].pct == 255);
   CHECK(strcmp(live.rows[2].meter, "PLAN") == 0);
@@ -316,8 +321,8 @@ static void test_roster_pct_and_idle(void) {
   CHECK(live.rows[5].meter[0] == '\0');
   CHECK(live.rows[6].pct == 255);
   CHECK(live.page == 0);
-  CHECK(live.page_count == 2);
-  CHECK(engine.view(8010).page == 1);
+  CHECK(live.page_count == 1);
+  CHECK(engine.view(8010).page == 0);
   engine.button(true, 2000);
   engine.button(false, 2200);
   CHECK(engine.view(8010).page == 0);
@@ -340,6 +345,173 @@ static void test_roster_pct_and_idle(void) {
   CHECK(strcmp(tasks.rows[0].done, "ESP32") == 0);
 }
 
+static void apply_relay(LinkEngine* engine, RelaySession* session, const RelayPoll& poll,
+                        uint32_t now) {
+  RelayAction action = session->on_poll(poll, now);
+  if (action.cue == RelayCue::Feed && poll.snapshot != nullptr) {
+    bool accepted = engine->accept_relay_frame(poll.snapshot, poll.snapshot_len, now);
+    session->note_feed(accepted, now);
+  } else if (action.cue == RelayCue::Hold && action.hold_zh != nullptr) {
+    engine->hold_link(action.hold_zh, now);
+  }
+  RelayAction later = session->tick(now);
+  if (later.cue == RelayCue::Hold && later.hold_zh != nullptr) {
+    engine->hold_link(later.hold_zh, now);
+  }
+}
+
+static void test_repeat_poll_does_not_replay_alert(void) {
+  LinkEngine engine;
+  const char* failed =
+      "{\"v\":1,\"boot_id\":\"boot-a\",\"seq\":1,\"counts\":{\"running\":0,\"attention\":1,"
+      "\"ended\":0},\"rows\":[{\"key\":\"grok:s1:t1\",\"agent\":\"grok\",\"label\":\"DEMO\","
+      "\"state\":\"failed\"}]}";
+  CHECK(engine.accept_relay_frame(failed, strlen(failed), 1000));
+  CHECK(engine.view(1000).rows[0].alert);
+  engine.button(true, 1000);
+  engine.button(true, 1600);
+  engine.button(false, 1700);
+  CHECK(engine.view(1700).rows[0].alert == false);
+  CHECK(engine.accept_relay_frame(failed, strlen(failed), 5000));
+  View kept = engine.view(7000);
+  CHECK(kept.connected);
+  CHECK(kept.rows[0].alert == false);
+  CHECK(strcmp(kept.sync_zh, "同步") == 0);
+  CHECK(engine.view(11000).connected == false);
+  CHECK(strcmp(engine.view(11000).sync_zh, "数据过期") == 0);
+
+  const char* again =
+      "{\"v\":1,\"boot_id\":\"boot-a\",\"seq\":2,\"counts\":{\"running\":0,\"attention\":1,"
+      "\"ended\":0},\"rows\":[{\"key\":\"grok:s1:t1\",\"agent\":\"grok\",\"label\":\"DEMO\","
+      "\"state\":\"failed\"}]}";
+  CHECK(engine.accept_relay_frame(again, strlen(again), 12000));
+  CHECK(engine.view(12000).rows[0].alert == false);
+}
+
+static void test_relay_offline_labels(void) {
+  LinkEngine engine;
+  RelaySession session;
+  session.arm(0);
+  RelayAction waiting = session.tick(0);
+  CHECK(waiting.cue == RelayCue::Keep);
+  CHECK(strcmp(engine.view(0).sync_zh, "未连接") == 0);
+  RelayAction down = session.tick(6000);
+  CHECK(down.cue == RelayCue::Hold);
+  CHECK(strcmp(down.hold_zh, "中继不可达") == 0);
+
+  const char* live =
+      "{\"v\":1,\"boot_id\":\"boot-a\",\"seq\":1,\"counts\":{\"running\":1,\"attention\":0,"
+      "\"ended\":0},\"rows\":[{\"key\":\"claude:s1:t1\",\"agent\":\"claude\",\"label\":\"DEMO\","
+      "\"state\":\"running\"}]}";
+  RelayPoll fresh;
+  fresh.kind = RelayKind::Fresh;
+  fresh.snapshot = live;
+  fresh.snapshot_len = strlen(live);
+  apply_relay(&engine, &session, fresh, 1000);
+  CHECK(strcmp(engine.view(1000).rows[0].state_zh, "进行中") == 0);
+  CHECK(strcmp(engine.view(1000).sync_zh, "同步") == 0);
+
+  RelayPoll stale;
+  stale.kind = RelayKind::Stale;
+  stale.snapshot = nullptr;
+  stale.snapshot_len = 0;
+  apply_relay(&engine, &session, stale, 2000);
+  CHECK(engine.view(2000).row_count == 0);
+  CHECK(strcmp(engine.view(2000).sync_zh, "来源离线") == 0);
+  CHECK(strcmp(session.tick(7000).hold_zh, "来源离线") == 0);
+  CHECK(strcmp(session.tick(8000).hold_zh, "中继不可达") == 0);
+
+  RelayPoll denied;
+  denied.kind = RelayKind::Unauthorized;
+  denied.snapshot = live;
+  denied.snapshot_len = strlen(live);
+  apply_relay(&engine, &session, denied, 9000);
+  CHECK(engine.view(9000).row_count == 0);
+  CHECK(strcmp(engine.view(9000).sync_zh, "鉴权失败") == 0);
+  CHECK(strcmp(session.tick(20000).hold_zh, "鉴权失败") == 0);
+
+  const char* ended =
+      "{\"v\":1,\"boot_id\":\"boot-a\",\"seq\":2,\"counts\":{\"running\":0,\"attention\":0,"
+      "\"ended\":1},\"rows\":[{\"key\":\"claude:s1:t1\",\"agent\":\"claude\",\"label\":\"DEMO\","
+      "\"state\":\"ended\"}]}";
+  RelayPoll restored;
+  restored.kind = RelayKind::Fresh;
+  restored.snapshot = ended;
+  restored.snapshot_len = strlen(ended);
+  apply_relay(&engine, &session, restored, 21000);
+  CHECK(strcmp(engine.view(21000).rows[0].state_zh, "本轮结束") == 0);
+  CHECK(engine.view(21000).row_count == 1);
+}
+
+static void test_decode_and_setup(void) {
+  const char* body =
+      "{\"state\":\"fresh\",\"age_ms\":0,\"snapshot\":{\"v\":1,\"boot_id\":\"host-demo-1\",\"seq\":1,"
+      "\"counts\":{\"running\":1,\"attention\":0,\"ended\":0},\"rows\":[{\"key\":\"claude:s1:t1\","
+      "\"agent\":\"claude\",\"label\":\"DEMO\",\"state\":\"running\"}]}}";
+  char snap[1025];
+  RelayPoll poll;
+  CHECK(decode_relay_http(200, body, strlen(body), snap, sizeof snap, &poll));
+  CHECK(poll.kind == RelayKind::Fresh);
+  LinkEngine engine;
+  CHECK(engine.accept_relay_frame(poll.snapshot, poll.snapshot_len, 10));
+  CHECK(strcmp(engine.view(10).rows[0].label, "DEMO") == 0);
+
+  CHECK(decode_relay_http(401, body, strlen(body), snap, sizeof snap, &poll));
+  CHECK(poll.kind == RelayKind::Unauthorized);
+  CHECK(poll.snapshot == nullptr);
+  const char* waiting = "{\"state\":\"waiting\",\"age_ms\":null,\"snapshot\":null}";
+  CHECK(decode_relay_http(200, waiting, strlen(waiting), snap, sizeof snap, &poll));
+  CHECK(poll.kind == RelayKind::Waiting);
+  const char* extra =
+      "{\"state\":\"stale\",\"age_ms\":15,\"snapshot\":null,\"note\":1}";
+  CHECK(decode_relay_http(200, extra, strlen(extra), snap, sizeof snap, &poll));
+  CHECK(poll.kind == RelayKind::BadPayload);
+  CHECK(decode_relay_http(200, waiting, 3000, snap, sizeof snap, &poll));
+  CHECK(poll.kind == RelayKind::TooLarge);
+
+  LineSplit lines;
+  const char* cfg = "WCFG show\n";
+  LineKind kind = LineKind::Pending;
+  for (const char* p = cfg; *p != '\0'; ++p) kind = lines.feed(static_cast<unsigned char>(*p));
+  CHECK(kind == LineKind::Config);
+  CHECK(strcmp(lines.data(), "WCFG show") == 0);
+  lines.reset();
+  for (int i = 0; i < 1025; ++i) kind = lines.feed('x');
+  kind = lines.feed('\n');
+  CHECK(kind == LineKind::Overflow);
+
+  WifiSetup setup;
+  CHECK(setup.wifi_runtime() == false);
+  CHECK(strcmp(setup.handle("WCFG ssid CafeWiFi").reply, "WOK ssid") == 0);
+  CHECK(strcmp(setup.handle("WCFG pass SuperSecretPassw0rd").reply, "WOK pass") == 0);
+  CHECK(strcmp(setup.handle("WCFG url http://desk-relay.example/v1/snapshot").reply, "WERR url") ==
+        0);
+  CHECK(strcmp(setup.handle("WCFG url https://user:pw@desk-relay.example/v1/snapshot").reply,
+               "WERR url") == 0);
+  CHECK(strcmp(setup.handle("WCFG url https://desk-relay.example/v1/snapshot").reply, "WOK url") ==
+        0);
+  CHECK(strcmp(setup.handle("WCFG token read-token-zzzz-0001").reply, "WOK token") == 0);
+  CHECK(strcmp(setup.handle("WCFG mode wifi").reply, "WERR need") == 0);
+  CHECK(strcmp(setup.handle("WCFG ca-begin").reply, "WOK ca-begin") == 0);
+  CHECK(setup.capturing());
+  setup.handle("-----BEGIN CERTIFICATE-----");
+  setup.handle("MIIB");
+  CHECK(strcmp(setup.handle("-----END CERTIFICATE-----").reply, "WOK ca-line") == 0);
+  CHECK(strcmp(setup.handle("WCFG ca-end").reply, "WOK ca") == 0);
+  CHECK(strcmp(setup.handle("WCFG mode wifi").reply, "WOK mode wifi") == 0);
+  CHECK(setup.wifi_runtime());
+  SetupResult shown = setup.handle("WCFG show");
+  CHECK(strstr(shown.reply, "SuperSecretPassw0rd") == nullptr);
+  CHECK(strstr(shown.reply, "read-token-zzzz-0001") == nullptr);
+  CHECK(strstr(shown.reply, "mode=wifi") != nullptr);
+  WifiSecrets stored = setup.secrets();
+  WifiSetup booted;
+  booted.load_stored(stored);
+  CHECK(booted.wifi_runtime() == false);
+  CHECK(strcmp(booted.handle("WCFG mode usb").reply, "WOK mode usb") == 0);
+  CHECK(booted.wifi_runtime() == false);
+}
+
 int main(int argc, char** argv) {
   const char* frame_path = argc > 1 ? argv[1] : "fixtures/plan_example_frame.json";
   test_initial_and_plan_file(frame_path);
@@ -349,6 +521,9 @@ int main(int argc, char** argv) {
   test_garbage_overflow_and_limits();
   test_button_dismiss_and_idle();
   test_roster_pct_and_idle();
+  test_repeat_poll_does_not_replay_alert();
+  test_relay_offline_labels();
+  test_decode_and_setup();
   printf("native checks %d failed %d\n", g_checks, g_failed);
   return g_failed == 0 ? 0 : 1;
 }

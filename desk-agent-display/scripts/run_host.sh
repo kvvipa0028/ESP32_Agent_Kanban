@@ -15,6 +15,10 @@ c++ -std=c++17 -Wall -Wextra -Werror \
   firmware/src/frame_parser.cpp \
   firmware/src/dashboard.cpp \
   firmware/src/link_engine.cpp \
+  firmware/src/line_split.cpp \
+  firmware/src/relay_session.cpp \
+  firmware/src/relay_decode.cpp \
+  firmware/src/wifi_setup.cpp \
   firmware/native/test_main.cpp \
   -o build/native/test_dashboard
 ./build/native/test_dashboard fixtures/plan_example_frame.json

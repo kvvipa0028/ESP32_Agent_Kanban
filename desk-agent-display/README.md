@@ -2,7 +2,7 @@
 
 v0.1 的无设备部分：两条并行会话的状态机、Mac 上的 Python/SQLite 收集器、终端预览、USB CDC 帧，以及 LILYGO T-Display-S3 AMOLED 1.91 寸（RM67162）的 Arduino 看板固件。
 
-正常 Stop 在终端和固件里都显示「本轮结束」。它不是已交付，也不是待验收。Codex Desktop 固定显示「未接入」。这版不接 Wi-Fi、NAS，也不安装真实 hook。
+正常 Stop 在终端和固件里都显示「本轮结束」。它不是已交付，也不是待验收。Codex Desktop 固定显示「未接入」。USB 仍是默认路径。Wi‑Fi 拉取要手动打开，说明在 [docs/wifi-relay.md](docs/wifi-relay.md)。这版不接 NAS，也不安装真实 hook。
 
 下面四条命令都在本目录执行。测试和预览不需要板子，也不需要安装 hook。
 

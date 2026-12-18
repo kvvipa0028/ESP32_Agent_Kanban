@@ -1,0 +1,14 @@
+{
+  "bind": "127.0.0.1",
+  "port": 8787,
+  "stale_ms": 15000,
+  "max_body_bytes": 2048,
+  "max_snapshot_bytes": 1024,
+  "rate_per_minute": 60,
+  "channels": {
+    "desk": {
+      "write_tokens": ["REPLACE_WITH_WRITE_TOKEN"],
+      "read_tokens": ["REPLACE_WITH_READ_TOKEN"]
+    }
+  }
+}

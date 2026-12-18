@@ -55,6 +55,7 @@ bool same_content(const Snapshot& left, const Snapshot& right) {
     if (strcmp(left.rows[i].meter, right.rows[i].meter) != 0) return false;
     if (strcmp(left.rows[i].done, right.rows[i].done) != 0) return false;
     if (left.rows[i].pct != right.rows[i].pct) return false;
+    if (left.rows[i].week != right.rows[i].week) return false;
     if (left.rows[i].active != right.rows[i].active) return false;
   }
   return true;
@@ -96,10 +97,11 @@ Dashboard::Dashboard()
       have_painted_(false),
       painted_stale_(false),
       painted_connected_(false),
-      page_offset_(0),
-      painted_page_(0) {
+      painted_page_(0),
+      hold_(false) {
   memset(&snapshot_, 0, sizeof snapshot_);
   memset(dismiss_, 0, sizeof dismiss_);
+  hold_zh_[0] = '\0';
 }
 
 bool Dashboard::stale_now(uint32_t now_ms) const {
@@ -161,15 +163,38 @@ void Dashboard::dismiss_visible(uint32_t now_ms) {
 }
 
 void Dashboard::short_press() {
-  if (snapshot_.row_count > 3) {
-    page_offset_ = static_cast<uint8_t>((page_offset_ + 1) % 2);
-    return;
-  }
-  if (snapshot_.row_count == 0) return;
+  if (snapshot_.row_count == 0 || snapshot_.row_count > 3) return;
   selected_ = static_cast<uint8_t>((selected_ + 1) % snapshot_.row_count);
 }
 
+bool Dashboard::reaffirm(const Snapshot& snapshot, uint32_t now_ms) {
+  if (snapshot_.boot_id[0] == '\0') return false;
+  if (strcmp(snapshot_.boot_id, snapshot.boot_id) != 0) return false;
+  if (snapshot.seq != snapshot_.seq) return false;
+  if (!same_content(snapshot_, snapshot)) return false;
+  apply(snapshot, now_ms);
+  return true;
+}
+
+void Dashboard::hold_link(const char* sync_zh, uint32_t now_ms) {
+  (void)now_ms;
+  if (sync_zh == nullptr || sync_zh[0] == '\0') sync_zh = "中继不可达";
+  bool same = hold_ && strcmp(hold_zh_, sync_zh) == 0 && !has_frame_;
+  copy_str(hold_zh_, sizeof hold_zh_, sync_zh);
+  hold_ = true;
+  has_frame_ = false;
+  if (!same) dirty_ = true;
+}
+
+void Dashboard::blank_link() {
+  hold_ = false;
+  hold_zh_[0] = '\0';
+  has_frame_ = false;
+  dirty_ = true;
+}
+
 void Dashboard::apply(const Snapshot& snapshot, uint32_t now_ms) {
+  hold_ = false;
   bool was_hidden = !showing(now_ms);
   bool changed = !has_frame_ || !same_content(snapshot_, snapshot);
   snapshot_ = snapshot;
@@ -226,6 +251,16 @@ View Dashboard::view(uint32_t now_ms) const {
   View current;
   memset(&current, 0, sizeof current);
   current.codex_zh = "未接入";
+  current.brightness = brightness_for(now_ms);
+  if (hold_) {
+    current.sync_zh = hold_zh_;
+    current.connected = false;
+    current.stale = true;
+    current.row_count = 0;
+    current.page = 0;
+    current.page_count = 1;
+    return current;
+  }
   bool live = showing(now_ms);
   current.connected = live;
   current.stale = has_frame_ && stale_now(now_ms);
@@ -233,10 +268,8 @@ View Dashboard::view(uint32_t now_ms) const {
   else if (current.stale) current.sync_zh = "数据过期";
   else current.sync_zh = "同步";
   current.brightness = brightness_for(now_ms);
-  current.page_count = snapshot_.row_count > 3 ? 2 : 1;
-  current.page = snapshot_.row_count > 3
-                     ? static_cast<uint8_t>(((now_ms / kPageMs) + page_offset_) % 2)
-                     : 0;
+  current.page_count = 1;
+  current.page = 0;
   if (!live) return current;
   current.running = snapshot_.running;
   current.attention = snapshot_.attention;
@@ -252,6 +285,7 @@ View Dashboard::view(uint32_t now_ms) const {
     copy_str(row.done, sizeof row.done, snapshot_.rows[i].done);
     row.state_zh = state_label(row.state);
     row.pct = snapshot_.rows[i].pct;
+    row.week = snapshot_.rows[i].week;
     row.active = snapshot_.rows[i].active;
     row.alert = attention_state(row.state) &&
                 !is_dismissed(snapshot_.rows[i].key, row.state);

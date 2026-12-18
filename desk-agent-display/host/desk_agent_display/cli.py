@@ -12,6 +12,7 @@ from desk_agent_display.constants import resolve_boot_id
 from desk_agent_display.errors import SerialError, UsageError
 from desk_agent_display.machine import fold_events, load_events
 from desk_agent_display.preview import format_snapshot
+from desk_agent_display.publisher import run_publish, write_snapshot_file
 from desk_agent_display.roster import serve_local
 from desk_agent_display.serial_link import SerialLink
 from desk_agent_display.spool import drain
@@ -111,7 +112,16 @@ def cmd_serve(args) -> int:
     try:
         if args.port:
             link = SerialLink(args.port)
-        collector = Collector(store, _clock, link)
+
+        def sink(snapshot, now, path=args.mirror):
+            if not path:
+                return
+            try:
+                write_snapshot_file(path, snapshot)
+            except Exception:
+                return
+
+        collector = Collector(store, _clock, link, sink if args.mirror else None)
         shown = _print_new(collector, 0)
 
         def once() -> None:
@@ -148,7 +158,7 @@ def cmd_local(args) -> int:
         sys.stderr.write("必须用 --port 显式指定串口，不会自动选择\n")
         return 2
     try:
-        return serve_local(args.port, interval_s=args.interval)
+        return serve_local(args.port, interval_s=args.interval, mirror_path=args.mirror or None)
     except UsageError as exc:
         sys.stderr.write(str(exc) + "\n")
         return 2
@@ -176,10 +186,25 @@ def main(argv=None) -> int:
     serve.add_argument("--port", default="")
     serve.add_argument("--boot-id", default="")
     serve.add_argument("--once", action="store_true")
+    serve.add_argument("--mirror", default="")
 
     local = sub.add_parser("local", help="读取本机七个工具的状态和用量")
     local.add_argument("--port", default="")
     local.add_argument("--interval", type=float, default=3.0)
+    local.add_argument("--mirror", default="")
+
+    publish = sub.add_parser("publish", help="把最新快照推到中继，不碰 USB")
+    publish.add_argument("--watch", default="")
+    publish.add_argument("--url", default="")
+    publish.add_argument("--token-file", default="")
+    publish.add_argument("--ca", default="")
+    publish.add_argument("--keychain-service", default="")
+    publish.add_argument("--keychain-account", default="")
+    publish.add_argument("--db", default="var/upload.sqlite")
+    publish.add_argument("--set-seq", type=int, default=None)
+    publish.add_argument("--sync-seq", action="store_true")
+    publish.add_argument("--heartbeat-ms", type=int, default=5000)
+    publish.add_argument("--source-ttl-ms", type=int, default=8000)
 
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
@@ -193,5 +218,11 @@ def main(argv=None) -> int:
         return cmd_serve(args)
     if args.command == "local":
         return cmd_local(args)
+    if args.command == "publish":
+        try:
+            return run_publish(args)
+        except UsageError as exc:
+            sys.stderr.write(str(exc) + "\n")
+            return 2
     parser.print_help()
     return 2

@@ -27,6 +27,13 @@ PHRASES = (
     "空闲",
     "任务",
     "用量",
+    "周",
+    "来源离线",
+    "中继不可达",
+    "鉴权失败",
+    "蓝牙",
+    "广播",
+    "关闭",
 )
 
 
@@ -90,7 +97,13 @@ class ContractTest(unittest.TestCase):
         text = "\n".join(blob)
         self.assertNotIn("已交付", text)
         self.assertNotIn("待验收", text)
-        self.assertNotIn("WiFi.h", text)
+        for path in (ROOT / "firmware" / "src").rglob("*"):
+            if path.suffix not in {".h", ".cpp"} or path.name == "wifi_link.cpp":
+                continue
+            self.assertNotIn("WiFi.h", path.read_text(encoding="utf-8"))
+        wifi = (ROOT / "firmware" / "src" / "wifi_link.cpp").read_text(encoding="utf-8")
+        self.assertIn("WiFi.h", wifi)
+        self.assertNotIn("setInsecure", wifi)
         serial = (ROOT / "host" / "desk_agent_display" / "serial_link.py").read_text(encoding="utf-8")
         self.assertNotIn("list_ports", serial)
 

@@ -8,10 +8,11 @@ from desk_agent_display.snapshot import build_snapshot, encode_snapshot
 class Collector:
     """变更即发。心跳也递增 seq。同一进程内重复事件不额外发送。"""
 
-    def __init__(self, store, clock, link=None):
+    def __init__(self, store, clock, link=None, sink=None):
         self.store = store
         self.clock = clock
         self.link = link
+        self.sink = sink
         self.seq = 0
         self.last_tx = None
         self.sent_lines = []
@@ -38,4 +39,10 @@ class Collector:
             self.link.send(data)
         self.sent_lines.append(line)
         self.last_tx = current
+        sink = self.sink
+        if sink is not None:
+            try:
+                sink(snapshot, current)
+            except Exception:
+                pass
         return snapshot

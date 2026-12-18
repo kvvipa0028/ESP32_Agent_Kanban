@@ -22,6 +22,13 @@ PHRASES = (
     "空闲",
     "任务",
     "用量",
+    "周",
+    "来源离线",
+    "中继不可达",
+    "鉴权失败",
+    "蓝牙",
+    "广播",
+    "关闭",
 )
 FONT_PATH = "/System/Library/Fonts/Hiragino Sans GB.ttc"
 FONT_INDEX = 2

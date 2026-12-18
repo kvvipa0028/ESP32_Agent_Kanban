@@ -66,11 +66,7 @@ def pct_from_omp(data) -> dict:
         limits = [item for item in (report.get("limits") or []) if isinstance(item, dict)]
         provider = report.get("provider")
         if provider == "openai-codex":
-            values = [
-                _pct((item.get("amount") or {}).get("usedFraction")) for item in limits
-            ]
-            values = [item for item in values if item is not None]
-            found["codex"] = max(values) if values else None
+            found["codex"] = _codex_windows(limits)
         elif provider == "xai-oauth":
             for item in limits:
                 label = item.get("label") or ""
@@ -79,21 +75,68 @@ def pct_from_omp(data) -> dict:
     return found
 
 
-def pct_from_agy(data) -> int | None:
+def _codex_windows(limits) -> dict | None:
+    five = None
+    week = None
+    for item in limits:
+        label = str(item.get("label") or "").casefold()
+        value = _pct((item.get("amount") or {}).get("usedFraction"))
+        if value is None:
+            continue
+        if "5" in label and "hour" in label:
+            five = value if five is None else max(five, value)
+        elif ("7" in label and "day" in label) or "week" in label:
+            week = value if week is None else max(week, value)
+    if five is None and week is None:
+        return None
+    return {"h": five, "w": week}
+
+
+def _bucket_window(bucket: dict) -> str | None:
+    text = " ".join(
+        str(bucket.get(key) or "") for key in ("window", "id", "name")
+    ).casefold()
+    if "5h" in text or "5 hour" in text or "five hour" in text:
+        return "h"
+    if "week" in text:
+        return "w"
+    return None
+
+
+def _gemini_group(name) -> bool:
+    if not isinstance(name, str):
+        return False
+    folded = name.casefold()
+    return "gemini" in folded and "claude" not in folded and "gpt" not in folded
+
+
+def pct_from_agy(data) -> dict | None:
+    """Gemini 的 5 小时和周额度。Claude / GPT 分组不显示。"""
     groups = (((data or {}).get("command") or {}).get("data") or {}).get("groups") or []
-    best = None
+    five = None
+    week = None
     for group in groups:
-        if not isinstance(group, dict):
+        if not isinstance(group, dict) or not _gemini_group(group.get("name")):
             continue
         for bucket in group.get("buckets") or []:
             if not isinstance(bucket, dict):
                 continue
+            kind = _bucket_window(bucket)
+            if kind is None:
+                continue
             remaining = bucket.get("remaining_fraction")
             if isinstance(remaining, bool) or not isinstance(remaining, (int, float)):
                 continue
-            used = 1.0 - float(remaining)
-            best = used if best is None else max(best, used)
-    return _pct(best)
+            used = _pct(1.0 - float(remaining))
+            if used is None:
+                continue
+            if kind == "h":
+                five = used if five is None else max(five, used)
+            else:
+                week = used if week is None else max(week, used)
+    if five is None and week is None:
+        return None
+    return {"h": five, "w": week}
 
 
 def command_base(line: str) -> str:
@@ -286,9 +329,14 @@ def build_rows(pcts: dict, states: dict, meters=None, tasks=None, notices=None) 
             "label": label,
             "state": state,
         }
-        pct = None if agent in NO_PERCENT else pcts.get(agent)
-        if pct is not None:
-            row["pct"] = pct
+        quota = None if agent in NO_PERCENT else pcts.get(agent)
+        if isinstance(quota, dict):
+            if isinstance(quota.get("h"), int) and not isinstance(quota.get("h"), bool):
+                row["pct"] = quota["h"]
+            if isinstance(quota.get("w"), int) and not isinstance(quota.get("w"), bool):
+                row["w"] = quota["w"]
+        elif isinstance(quota, int) and not isinstance(quota, bool):
+            row["pct"] = quota
         meter = (meters or {}).get(agent)
         if agent in METER_AGENTS and isinstance(meter, str) and meter:
             row["meter"] = meter
@@ -540,6 +588,7 @@ def serve_local(
     probe_s: float = 20.0,
     opener=None,
     max_frames: int | None = None,
+    mirror_path=None,
 ) -> int:
     from desk_agent_display.constants import new_boot_id
     from desk_agent_display.serial_link import SerialLink
@@ -549,7 +598,7 @@ def serve_local(
     period = 2.0 if interval_s <= 0 or interval_s > 2.0 else interval_s
     boot_id = new_boot_id()
     link = SerialLink(port, opener=opener) if port else None
-    if link is None:
+    if link is None and not mirror_path:
         rows, counts = current_rows()
         print(format_snapshot(roster_snapshot(rows, counts, boot_id, 1)))
         return 0
@@ -626,7 +675,15 @@ def serve_local(
             rows, counts = build_rows(pcts, states, meters, tasks, notices)
             seq += 1
             snapshot = roster_snapshot(rows, counts, boot_id, seq)
-            link.send((encode_snapshot(snapshot) + "\n").encode("utf-8"))
+            if link is not None:
+                link.send((encode_snapshot(snapshot) + "\n").encode("utf-8"))
+            if mirror_path:
+                try:
+                    from desk_agent_display.publisher import write_snapshot_file
+
+                    write_snapshot_file(mirror_path, snapshot)
+                except Exception:
+                    pass
             print(format_snapshot(snapshot))
             print("---")
             sent += 1
@@ -639,7 +696,8 @@ def serve_local(
         return 0
     finally:
         stop.set()
-        link.close()
+        if link is not None:
+            link.close()
 
 
 def _wait_link(link, stop: threading.Event, seconds: float) -> None:

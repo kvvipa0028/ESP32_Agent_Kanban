@@ -1,0 +1,9 @@
+.DS_Store
+*.pem
+*.key
+*.token
+tokens.txt
+.env
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal

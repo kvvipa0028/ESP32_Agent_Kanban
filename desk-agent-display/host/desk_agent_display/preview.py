@@ -21,6 +21,18 @@ ROW_TAG = {
 }
 
 
+def _quota_text(row: dict) -> str:
+    five = row.get("pct")
+    week = row.get("w")
+    if five is not None and week is not None:
+        return " 5h {:3d}% W {:3d}%".format(five, week)
+    if five is not None:
+        return " {:3d}%".format(five)
+    if week is not None:
+        return " W {:3d}%".format(week)
+    return ""
+
+
 def format_snapshot(snapshot: dict) -> str:
     counts = snapshot["counts"]
     lines = [
@@ -35,7 +47,7 @@ def format_snapshot(snapshot: dict) -> str:
                 label=row["label"],
                 agent=row["agent"],
                 state=ROW_LABEL[row["state"]],
-                pct="" if row.get("pct") is None else " {}%".format(row["pct"]),
+                pct=_quota_text(row),
             )
         )
         if row.get("pct") is None and row.get("meter"):

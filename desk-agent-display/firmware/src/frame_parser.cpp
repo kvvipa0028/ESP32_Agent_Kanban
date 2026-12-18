@@ -178,6 +178,7 @@ bool parse_state(Cursor* cursor, RowState* state) {
 bool parse_row(Cursor* cursor, Row* row) {
   memset(row, 0, sizeof(*row));
   row->pct = kPctAbsent;
+  row->week = kPctAbsent;
   if (!eat(cursor, '{')) return false;
   int seen = 0;
   if (peek(cursor, '}')) {
@@ -233,6 +234,15 @@ bool parse_row(Cursor* cursor, Row* row) {
       uint32_t number = 0;
       if (!parse_u32(cursor, &number, 100)) return false;
       row->pct = static_cast<uint8_t>(number);
+    } else if (strcmp(key, "w") == 0) {
+      bit = 256;
+      if (seen & bit) {
+        cursor->ok = false;
+        return false;
+      }
+      uint32_t number = 0;
+      if (!parse_u32(cursor, &number, 100)) return false;
+      row->week = static_cast<uint8_t>(number);
     } else if (strcmp(key, "n") == 0) {
       bit = 64;
       if (seen & bit) {
@@ -412,6 +422,16 @@ FeedResult FrameParser::feed(uint8_t byte) {
 uint32_t FrameParser::accepted_count() const { return accepted_count_; }
 
 uint32_t FrameParser::last_seq() const { return last_seq_; }
+
+FramePreview FrameParser::preview(const char* data, size_t length, Snapshot* out) const {
+  Snapshot snap;
+  if (data == nullptr || !parse_snapshot(data, length, &snap)) return FramePreview::Bad;
+  if (out != nullptr) *out = snap;
+  if (!has_boot_ || strcmp(boot_id_, snap.boot_id) != 0) return FramePreview::Newer;
+  if (snap.seq == last_seq_) return FramePreview::Repeat;
+  if (snap.seq < last_seq_) return FramePreview::Older;
+  return FramePreview::Newer;
+}
 
 int format_ack(char* dst, size_t cap, uint32_t seq) {
   if (dst == nullptr || cap == 0) return -1;

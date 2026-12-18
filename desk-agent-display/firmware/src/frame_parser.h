@@ -26,6 +26,7 @@ struct Row {
   char done[kMaxLabel + 1];
   RowState state;
   uint8_t pct;
+  uint8_t week;
   uint8_t active;
 };
 
@@ -46,10 +47,13 @@ struct FeedResult {
   Snapshot snapshot;
 };
 
+enum class FramePreview : uint8_t { Bad, Older, Repeat, Newer };
+
 class FrameParser {
  public:
   FrameParser();
   FeedResult feed(uint8_t byte);
+  FramePreview preview(const char* data, size_t length, Snapshot* out) const;
   uint32_t accepted_count() const;
   uint32_t last_seq() const;
 

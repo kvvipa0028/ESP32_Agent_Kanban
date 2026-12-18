@@ -1,0 +1,48 @@
+{
+  "name": "进行中到本轮结束，再到离线和恢复",
+  "offline_after_ms": 15000,
+  "steps": [
+    {
+      "name": "running",
+      "upload_seq": 1,
+      "at_ms": 0,
+      "snapshot": {
+        "v": 1,
+        "boot_id": "host-demo-1",
+        "seq": 1,
+        "counts": {"running": 1, "attention": 0, "ended": 0},
+        "rows": [
+          {"key": "claude:s1:t1", "agent": "claude", "label": "DEMO", "state": "running"}
+        ]
+      }
+    },
+    {
+      "name": "ended",
+      "upload_seq": 2,
+      "at_ms": 1000,
+      "snapshot": {
+        "v": 1,
+        "boot_id": "host-demo-1",
+        "seq": 2,
+        "counts": {"running": 0, "attention": 0, "ended": 1},
+        "rows": [
+          {"key": "claude:s1:t1", "agent": "claude", "label": "DEMO", "state": "ended"}
+        ]
+      }
+    },
+    {
+      "name": "restored",
+      "upload_seq": 3,
+      "at_ms": 20000,
+      "snapshot": {
+        "v": 1,
+        "boot_id": "host-demo-1",
+        "seq": 3,
+        "counts": {"running": 1, "attention": 0, "ended": 0},
+        "rows": [
+          {"key": "claude:s1:t2", "agent": "claude", "label": "DEMO", "state": "running"}
+        ]
+      }
+    }
+  ]
+}

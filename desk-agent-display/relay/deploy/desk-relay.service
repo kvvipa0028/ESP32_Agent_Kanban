@@ -1,0 +1,22 @@
+[Unit]
+Description=Desk agent snapshot relay
+After=network-online.target
+
+[Service]
+Type=simple
+User=desk-relay
+Group=desk-relay
+WorkingDirectory=/opt/desk-agent-display
+EnvironmentFile=/etc/desk-relay/relay.env
+ExecStart=/usr/bin/python3 -m desk_relay --config /etc/desk-relay/config.json --db /var/lib/desk-relay/watermark.sqlite --bind 127.0.0.1 --port 8787
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/desk-relay
+RuntimeDirectory=desk-relay
+
+[Install]
+WantedBy=multi-user.target
