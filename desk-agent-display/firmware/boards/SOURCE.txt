@@ -1,0 +1,5 @@
+upstream: https://github.com/Xinyuan-LilyGO/LilyGo-AMOLED-Series
+commit: 1f2f3fb67c646e1f8c5184a1640a4f1acc27d6f4
+file: boards/T-Display-AMOLED.json
+sha256: 68a74b0870c679ca0079a29e5ad890a478f07b3dc0158f0add07ab1205e47fae
+note: copied unchanged from that commit; the id is the filename

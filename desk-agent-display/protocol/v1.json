@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "max_frame_bytes": 1024,
+  "max_rows": 7,
+  "heartbeat_ms": 2000,
+  "stale_ms": 6000,
+  "long_press_ms": 600,
+  "idle_dim_ms": 60000,
+  "idle_off_ms": 300000,
+  "max_event_id": 64,
+  "max_session_id": 16,
+  "max_turn_id": 16,
+  "max_alias": 16,
+  "max_boot_id": 31,
+  "max_key": 40
+}

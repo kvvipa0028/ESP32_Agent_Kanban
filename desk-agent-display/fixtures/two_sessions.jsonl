@@ -1,0 +1,15 @@
+{"v":1,"event_id":"c-start","agent":"claude","session_id":"s1","turn_id":"t1","event":"started","ts":"2026-12-18T01:00:00Z","project_alias":"DEMO"}
+{"v":1,"event_id":"g-start","agent":"grok","session_id":"s1","turn_id":"t1","event":"started","ts":"2026-12-18T01:00:01Z","project_alias":"DEMO"}
+{"v":1,"event_id":"c-stop","agent":"claude","session_id":"s1","turn_id":"t1","event":"stopped","ts":"2026-12-18T01:00:02Z","project_alias":"DEMO"}
+{"v":1,"event_id":"g-fail","agent":"grok","session_id":"s1","turn_id":"t1","event":"failed","ts":"2026-12-18T01:00:03Z","project_alias":"DEMO"}
+{"v":1,"event_id":"g-fail","agent":"grok","session_id":"s1","turn_id":"t1","event":"failed","ts":"2026-12-18T01:00:03Z","project_alias":"DEMO"}
+{"v":1,"event_id":"g-fail","agent":"grok","session_id":"s1","turn_id":"t1","event":"failed","ts":"2026-12-18T01:00:03Z","project_alias":"DEMO"}
+{"v":1,"event_id":"g-fail","agent":"grok","session_id":"s1","turn_id":"t1","event":"failed","ts":"2026-12-18T01:00:03Z","project_alias":"DEMO"}
+{"v":1,"event_id":"g-fail","agent":"grok","session_id":"s1","turn_id":"t1","event":"failed","ts":"2026-12-18T01:00:03Z","project_alias":"DEMO"}
+{"v":1,"event_id":"g-fail","agent":"grok","session_id":"s1","turn_id":"t1","event":"failed","ts":"2026-12-18T01:00:03Z","project_alias":"DEMO"}
+{"v":1,"event_id":"g-fail","agent":"grok","session_id":"s1","turn_id":"t1","event":"failed","ts":"2026-12-18T01:00:03Z","project_alias":"DEMO"}
+{"v":1,"event_id":"g-fail","agent":"grok","session_id":"s1","turn_id":"t1","event":"failed","ts":"2026-12-18T01:00:03Z","project_alias":"DEMO"}
+{"v":1,"event_id":"g-fail","agent":"grok","session_id":"s1","turn_id":"t1","event":"failed","ts":"2026-12-18T01:00:03Z","project_alias":"DEMO"}
+{"v":1,"event_id":"g-fail","agent":"grok","session_id":"s1","turn_id":"t1","event":"failed","ts":"2026-12-18T01:00:03Z","project_alias":"DEMO"}
+{"v":1,"event_id":"c-start-replay","agent":"claude","session_id":"s1","turn_id":"t1","event":"started","ts":"2026-12-18T01:00:04Z","project_alias":"DEMO"}
+{"v":1,"event_id":"g-start-2","agent":"grok","session_id":"s1","turn_id":"t2","event":"started","ts":"2026-12-18T01:00:05Z","project_alias":"DEMO"}

@@ -1,0 +1,9 @@
+.pio/
+build/
+var/
+__pycache__/
+*.py[cod]
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+.DS_Store

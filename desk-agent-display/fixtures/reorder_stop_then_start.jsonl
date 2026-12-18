@@ -1,0 +1,2 @@
+{"v":1,"event_id":"stop-old","agent":"claude","session_id":"s1","turn_id":"t1","event":"stopped","ts":"2026-12-18T01:00:01Z","project_alias":"DEMO"}
+{"v":1,"event_id":"start-new","agent":"claude","session_id":"s1","turn_id":"t1","event":"started","ts":"2026-12-18T01:00:05Z","project_alias":"DEMO"}
