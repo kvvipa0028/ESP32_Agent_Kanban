@@ -9,6 +9,7 @@ static LinkEngine engine;
 static Arduino_DataBus* bus = nullptr;
 static Arduino_RM67162* panel = nullptr;
 static bool display_ok = false;
+static uint8_t applied_brightness = 0xFF;
 
 void setup() {
   // 官方例程把 IO38 写成数字 1，用来打开 1.91 寸触摸版的屏电。这里直接拉高。
@@ -23,6 +24,7 @@ void setup() {
     panel->setTextWrap(false);
     display_ok = true;
     panel->setBrightness(kBrightnessNormal);
+    applied_brightness = kBrightnessNormal;
   }
 
   Serial.begin(115200);
@@ -71,6 +73,9 @@ void loop() {
   if (display_ok && engine.take_dirty()) {
     View current = engine.view(now);
     render_dashboard(panel, current);
-    panel->setBrightness(current.brightness);
+    if (current.brightness != applied_brightness) {
+      panel->setBrightness(current.brightness);
+      applied_brightness = current.brightness;
+    }
   }
 }

@@ -16,8 +16,10 @@ struct ViewRow {
   char label[kMaxLabel + 1];
   char agent[kMaxAgent + 1];
   char meter[9];
+  char done[kMaxLabel + 1];
   const char* state_zh;
   uint8_t pct;
+  uint8_t active;
 };
 
 struct View {

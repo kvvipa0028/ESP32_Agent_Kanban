@@ -71,7 +71,7 @@ class ContractTest(unittest.TestCase):
         self.assertEqual(board["build"]["arduino"]["memory_type"], "qio_opi")
         self.assertIn("-DARDUINO_USB_MODE=1", board["build"]["extra_flags"])
         pins = (ROOT / "firmware" / "src" / "board_config.h").read_text(encoding="utf-8")
-        self.assertIn("kStatusButtonGpio = -1", pins)
+        self.assertIn("kStatusButtonGpio = 21", pins)
         self.assertIn("GPIO0", pins)
         self.assertIn("kPanelRotation = 1", pins)
 

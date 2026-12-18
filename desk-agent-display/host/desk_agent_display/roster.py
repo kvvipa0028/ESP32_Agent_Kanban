@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -31,6 +32,8 @@ APP_PATHS = {
 
 NO_PERCENT = {"claude", "omp", "zcode", "cursor"}
 METER_AGENTS = {"zcode", "cursor"}
+TASK_DONE_S = 20.0
+ZCODE_HELPERS = {"plugin-workspace"}
 
 BINARIES = {
     "codex": "codex",
@@ -129,6 +132,108 @@ def states_from_processes(lines, installed, grok_pids=()) -> dict:
     return states
 
 
+def task_alias(path: str) -> str:
+    name = str(path or "").rstrip("/").split("/")[-1]
+    cleaned = "".join(
+        ch for ch in name if ch.isascii() and (ch.isalnum() or ch in "_-")
+    )
+    return (cleaned or "task")[:16]
+
+
+def _agent_of(command: str) -> str | None:
+    base = command_base(command)
+    if base == "codex" and "app-server" not in command and "--listen" not in command:
+        return "codex"
+    if base == "claude" and "--help" not in command:
+        return "claude"
+    if base == "omp" and "omp usage" not in command and "omp stats" not in command:
+        return "omp"
+    if base == "agy" and "--hub" not in command and "agy usage" not in command:
+        return "agy"
+    if base == "zcode-cli":
+        return "zcode"
+    if "cursor-agent" in command:
+        return "cursor"
+    if base == "grok" and "grok usage" not in command:
+        return "grok"
+    return None
+
+
+def _worker_dir(command: str) -> str:
+    parts = command.split()
+    for index, part in enumerate(parts):
+        if part == "--worker-dir" and index + 1 < len(parts):
+            return parts[index + 1]
+    return ""
+
+
+def grok_tasks_from(data, alive) -> dict:
+    tasks = {}
+    if not isinstance(data, list):
+        return tasks
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        pid = item.get("pid")
+        session_id = item.get("session_id")
+        cwd = item.get("cwd")
+        if not isinstance(pid, int) or pid not in alive:
+            continue
+        if not isinstance(session_id, str) or not session_id:
+            continue
+        tasks[session_id] = task_alias(cwd if isinstance(cwd, str) else "")
+    return tasks
+
+
+def select_tasks(records, cwds, grok, installed) -> dict:
+    """返回这次真正数到的任务。查不到工作目录的软件不出现在结果里。"""
+    found = {agent: {} for agent, _label in ROSTER if agent in installed}
+    incomplete = set()
+    cwd_known = cwds is not None
+    for record in records or []:
+        command = record.get("command") or ""
+        agent = _agent_of(command)
+        if agent is None or agent not in found:
+            continue
+        pid = record.get("pid")
+        if agent == "cursor":
+            found[agent][str(pid)] = task_alias(_worker_dir(command))
+            continue
+        if agent == "grok":
+            continue
+        if not cwd_known:
+            incomplete.add(agent)
+            continue
+        path = (cwds or {}).get(pid)
+        if not path:
+            incomplete.add(agent)
+            continue
+        alias = task_alias(path)
+        if agent == "zcode" and alias in ZCODE_HELPERS:
+            continue
+        found[agent][str(pid)] = alias
+    for agent in incomplete:
+        found.pop(agent, None)
+    if "grok" in found:
+        if grok is None:
+            found.pop("grok", None)
+        else:
+            found["grok"] = dict(grok)
+    return found
+
+
+def finished_task(previous: dict, observed: dict) -> dict:
+    done = {}
+    for agent, old in previous.items():
+        if agent not in observed:
+            continue
+        current = observed[agent]
+        names = [name for task_id, name in old.items() if task_id not in current]
+        if names:
+            done[agent] = names[-1]
+    return done
+
+
 def _pid_alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -164,7 +269,7 @@ def cursor_meter(membership, status) -> str | None:
     return label
 
 
-def build_rows(pcts: dict, states: dict, meters=None) -> list:
+def build_rows(pcts: dict, states: dict, meters=None, tasks=None, notices=None) -> list:
     rows = []
     running = attention = ended = 0
     for agent, label in ROSTER:
@@ -187,6 +292,11 @@ def build_rows(pcts: dict, states: dict, meters=None) -> list:
         meter = (meters or {}).get(agent)
         if agent in METER_AGENTS and isinstance(meter, str) and meter:
             row["meter"] = meter
+        if tasks is not None and agent in tasks:
+            row["n"] = min(len(tasks[agent]), 99)
+        notice = (notices or {}).get(agent)
+        if isinstance(notice, str) and notice:
+            row["done"] = notice[:16]
         rows.append(row)
     return rows, {"running": running, "attention": attention, "ended": ended}
 
@@ -233,12 +343,18 @@ def installed_agents() -> set:
     return found
 
 
-def grok_session_pids() -> list:
+def grok_session_pids() -> list | None:
     path = Path.home() / ".grok" / "active_sessions.json"
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return []
+    except OSError:
+        return None
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return None
     pids = []
     if isinstance(data, list):
         for item in data:
@@ -247,17 +363,104 @@ def grok_session_pids() -> list:
     return pids
 
 
-def process_lines() -> list:
+def process_records() -> list | None:
     try:
         completed = subprocess.run(
-            ["ps", "-ax", "-o", "command="],
+            ["ps", "-ax", "-o", "pid=,command="],
             check=False,
             capture_output=True,
             timeout=5,
         )
     except (OSError, subprocess.TimeoutExpired):
-        return []
-    return completed.stdout.decode("utf-8", "replace").splitlines()
+        return None
+    if completed.returncode != 0:
+        return None
+    records = []
+    for line in completed.stdout.decode("utf-8", "replace").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        pid_text, _, command = stripped.partition(" ")
+        if not pid_text.isdigit() or not command:
+            continue
+        records.append({"pid": int(pid_text), "command": command})
+    return records
+
+
+def process_lines() -> list | None:
+    records = process_records()
+    if records is None:
+        return None
+    return [item["command"] for item in records]
+
+
+def cwds_for(pids) -> dict | None:
+    wanted = [pid for pid in pids if isinstance(pid, int) and pid > 0]
+    if not wanted:
+        return {}
+    command = ["lsof", "-n", "-P", "-F", "pn", "-d", "cwd", "-a"]
+    for pid in wanted:
+        command.extend(["-p", str(pid)])
+    try:
+        completed = subprocess.run(
+            command,
+            check=False,
+            capture_output=True,
+            timeout=3,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if completed.returncode not in (0, 1):
+        return None
+    found = {}
+    current = None
+    for line in completed.stdout.decode("utf-8", "replace").splitlines():
+        if line.startswith("p") and line[1:].isdigit():
+            current = int(line[1:])
+        elif line.startswith("n") and current is not None:
+            found[current] = line[1:]
+    return found
+
+
+def read_grok_tasks() -> dict | None:
+    path = Path.home() / ".grok" / "active_sessions.json"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}
+    except OSError:
+        return None
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    alive = set()
+    if isinstance(data, list):
+        for item in data:
+            if isinstance(item, dict) and isinstance(item.get("pid"), int):
+                if _pid_alive(item["pid"]):
+                    alive.add(item["pid"])
+    return grok_tasks_from(data, alive)
+
+
+def collect_tasks(records, installed) -> dict:
+    need_cwd = []
+    for record in records:
+        agent = _agent_of(record.get("command") or "")
+        if agent in installed and agent not in {"cursor", "grok"}:
+            need_cwd.append(record["pid"])
+    cwds = cwds_for(need_cwd)
+    grok = read_grok_tasks() if "grok" in installed else {}
+    return select_tasks(records, cwds, grok, installed)
+
+
+def keep_known(previous: dict, fresh: dict) -> dict:
+    """查不到的字段保留上次的值，只写入这次真正读到的结果。"""
+    merged = dict(previous)
+    for key, value in fresh.items():
+        if value is not None:
+            merged[key] = value
+    return merged
 
 
 def read_zcode_meter() -> str | None:
@@ -321,45 +524,134 @@ def read_usage() -> dict:
 def current_rows():
     pcts = read_usage()
     meters = read_meters()
+    lines = process_lines()
+    pids = grok_session_pids()
     states = states_from_processes(
-        process_lines(), installed_agents(), grok_session_pids()
+        [] if lines is None else lines,
+        installed_agents(),
+        [] if pids is None else pids,
     )
     return build_rows(pcts, states, meters)
 
 
-def serve_local(port: str, interval_s: float = 3.0, probe_s: float = 20.0) -> int:
+def serve_local(
+    port: str,
+    interval_s: float = 3.0,
+    probe_s: float = 20.0,
+    opener=None,
+    max_frames: int | None = None,
+) -> int:
     from desk_agent_display.constants import new_boot_id
     from desk_agent_display.serial_link import SerialLink
 
+    # 固件 6 秒收不到有效帧就清空画面并显示「数据过期」。
+    # 用量查询本身要 8 秒左右，不能占着发送循环。
+    period = 2.0 if interval_s <= 0 or interval_s > 2.0 else interval_s
     boot_id = new_boot_id()
-    link = SerialLink(port) if port else None
-    pcts = {agent: None for agent, _label in ROSTER}
-    meters = {}
-    last_probe = 0.0
-    seq = 0
-    try:
-        while True:
-            now = time.monotonic()
-            if now - last_probe >= probe_s:
+    link = SerialLink(port, opener=opener) if port else None
+    if link is None:
+        rows, counts = current_rows()
+        print(format_snapshot(roster_snapshot(rows, counts, boot_id, 1)))
+        return 0
+
+    cache = {"pcts": {}, "meters": {}, "states": None, "pids": [], "tasks": {}, "notices": {}}
+    lock = threading.Lock()
+    stop = threading.Event()
+
+    def probe_loop() -> None:
+        while not stop.is_set():
+            pcts = None
+            meters = None
+            try:
                 pcts = read_usage()
                 meters = read_meters()
-                last_probe = now
-            states = states_from_processes(
-                process_lines(), installed_agents(), grok_session_pids()
-            )
-            rows, counts = build_rows(pcts, states, meters)
+            except Exception:
+                pcts = None
+                meters = None
+            with lock:
+                if pcts is not None:
+                    cache["pcts"] = keep_known(cache["pcts"], pcts)
+                if meters is not None:
+                    cache["meters"] = keep_known(cache["meters"], meters)
+            stop.wait(probe_s)
+
+    thread = threading.Thread(target=probe_loop, name="usage-probe", daemon=True)
+    thread.start()
+    seq = 0
+    sent = 0
+    try:
+        while not stop.is_set():
+            started = time.monotonic()
+            records = process_records()
+            installed = installed_agents()
+            observed = None if records is None else collect_tasks(records, installed)
+            with lock:
+                pcts = dict(cache["pcts"])
+                meters = dict(cache["meters"])
+                now = time.monotonic()
+                if observed is not None:
+                    merged = dict(cache["tasks"])
+                    for agent, found in observed.items():
+                        old = merged.get(agent, {})
+                        for task_id, name in old.items():
+                            if task_id not in found:
+                                cache["notices"][agent] = (name, now + TASK_DONE_S)
+                        merged[agent] = found
+                    cache["tasks"] = merged
+                    base = dict(cache["states"] or {})
+                    if not base and records is not None:
+                        base = states_from_processes(
+                            [item["command"] for item in records], installed, ()
+                        )
+                    for agent, found in observed.items():
+                        if agent not in installed:
+                            base[agent] = "absent"
+                        else:
+                            base[agent] = "running" if found else "idle"
+                    for agent, _label in ROSTER:
+                        if agent not in installed:
+                            base[agent] = "absent"
+                    cache["states"] = base
+                states = cache["states"]
+                notices = {}
+                for agent, item in list(cache["notices"].items()):
+                    name, until = item
+                    if until <= now:
+                        cache["notices"].pop(agent, None)
+                    else:
+                        notices[agent] = name
+                tasks = {agent: dict(items) for agent, items in cache["tasks"].items()}
+            if states is None:
+                states = {}
+            rows, counts = build_rows(pcts, states, meters, tasks, notices)
             seq += 1
             snapshot = roster_snapshot(rows, counts, boot_id, seq)
-            text = format_snapshot(snapshot)
-            if link is None:
-                print(text)
-                return 0
             link.send((encode_snapshot(snapshot) + "\n").encode("utf-8"))
-            print(text)
+            print(format_snapshot(snapshot))
             print("---")
-            time.sleep(interval_s)
+            sent += 1
+            if max_frames is not None and sent >= max_frames:
+                return 0
+            remain = period - (time.monotonic() - started)
+            if remain > 0:
+                _wait_link(link, stop, remain)
     except KeyboardInterrupt:
         return 0
     finally:
-        if link is not None:
-            link.close()
+        stop.set()
+        link.close()
+
+
+def _wait_link(link, stop: threading.Event, seconds: float) -> None:
+    deadline = time.monotonic() + seconds
+    while not stop.is_set():
+        drain = getattr(link, "drain", None)
+        if callable(drain):
+            try:
+                drain()
+            except Exception:
+                pass
+        remain = deadline - time.monotonic()
+        if remain <= 0:
+            return
+        stop.wait(remain if remain < 0.05 else 0.05)

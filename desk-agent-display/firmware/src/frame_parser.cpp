@@ -233,6 +233,22 @@ bool parse_row(Cursor* cursor, Row* row) {
       uint32_t number = 0;
       if (!parse_u32(cursor, &number, 100)) return false;
       row->pct = static_cast<uint8_t>(number);
+    } else if (strcmp(key, "n") == 0) {
+      bit = 64;
+      if (seen & bit) {
+        cursor->ok = false;
+        return false;
+      }
+      uint32_t number = 0;
+      if (!parse_u32(cursor, &number, 99)) return false;
+      row->active = static_cast<uint8_t>(number);
+    } else if (strcmp(key, "done") == 0) {
+      bit = 128;
+      if (seen & bit) {
+        cursor->ok = false;
+        return false;
+      }
+      if (!parse_id(cursor, row->done, sizeof row->done)) return false;
     } else {
       cursor->ok = false;
       return false;

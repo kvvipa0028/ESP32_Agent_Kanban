@@ -23,8 +23,10 @@ struct Row {
   char agent[kMaxAgent + 1];
   char label[kMaxLabel + 1];
   char meter[kMaxMeter + 1];
+  char done[kMaxLabel + 1];
   RowState state;
   uint8_t pct;
+  uint8_t active;
 };
 
 struct Snapshot {

@@ -40,5 +40,9 @@ def format_snapshot(snapshot: dict) -> str:
         )
         if row.get("pct") is None and row.get("meter"):
             lines[-1] += " " + row["meter"]
+        if row.get("n") is not None:
+            lines[-1] += " {}个".format(row["n"])
+        if row.get("done"):
+            lines[-1] += " 完成:" + row["done"]
     lines.append("CODEX 未接入")
     return "\n".join(lines)

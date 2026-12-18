@@ -53,7 +53,9 @@ bool same_content(const Snapshot& left, const Snapshot& right) {
     if (strcmp(left.rows[i].agent, right.rows[i].agent) != 0) return false;
     if (strcmp(left.rows[i].label, right.rows[i].label) != 0) return false;
     if (strcmp(left.rows[i].meter, right.rows[i].meter) != 0) return false;
+    if (strcmp(left.rows[i].done, right.rows[i].done) != 0) return false;
     if (left.rows[i].pct != right.rows[i].pct) return false;
+    if (left.rows[i].active != right.rows[i].active) return false;
   }
   return true;
 }
@@ -247,8 +249,10 @@ View Dashboard::view(uint32_t now_ms) const {
     copy_str(row.label, sizeof row.label, snapshot_.rows[i].label);
     copy_str(row.agent, sizeof row.agent, snapshot_.rows[i].agent);
     copy_str(row.meter, sizeof row.meter, snapshot_.rows[i].meter);
+    copy_str(row.done, sizeof row.done, snapshot_.rows[i].done);
     row.state_zh = state_label(row.state);
     row.pct = snapshot_.rows[i].pct;
+    row.active = snapshot_.rows[i].active;
     row.alert = attention_state(row.state) &&
                 !is_dismissed(snapshot_.rows[i].key, row.state);
     row.selected = (i == selected_);

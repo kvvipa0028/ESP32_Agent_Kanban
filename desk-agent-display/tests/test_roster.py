@@ -1,4 +1,6 @@
 import sys
+import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -6,13 +8,19 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "host"))
 
 from desk_agent_display.preview import format_snapshot
+from desk_agent_display import roster as roster_module
 from desk_agent_display.roster import (
     ROSTER,
     build_rows,
     cursor_meter,
+    finished_task,
+    keep_known,
+    select_tasks,
+    task_alias,
     pct_from_agy,
     pct_from_omp,
     roster_snapshot,
+    serve_local,
     states_from_processes,
     zcode_meter,
 )
@@ -128,6 +136,106 @@ class RosterTest(unittest.TestCase):
         states = states_from_processes([], set(), ())
         rows, _counts = build_rows({}, states)
         self.assertTrue(all(row["state"] == "absent" for row in rows))
+
+    def test_slow_usage_probe_does_not_stall_frames(self):
+        entered = threading.Event()
+        release = threading.Event()
+
+        def slow_usage():
+            entered.set()
+            release.wait(3)
+            return {agent: None for agent, _label in ROSTER}
+
+        def opener(_port):
+            class Port:
+                def write(self, data):
+                    return len(data)
+
+                def flush(self):
+                    return None
+
+                def drain(self):
+                    return None
+
+                def close(self):
+                    return None
+
+            return Port()
+
+        original = roster_module.read_usage
+        roster_module.read_usage = slow_usage
+        try:
+            started = time.monotonic()
+            code = serve_local(
+                "/dev/cu.explicit-test",
+                interval_s=0.1,
+                probe_s=30,
+                opener=opener,
+                max_frames=3,
+            )
+            elapsed = time.monotonic() - started
+            self.assertTrue(entered.wait(0.5))
+        finally:
+            release.set()
+            roster_module.read_usage = original
+        self.assertEqual(code, 0)
+        self.assertLess(elapsed, 1.5)
+
+    def test_failed_lookup_keeps_previous_values(self):
+        previous = {"codex": 5, "grok": 4, "agy": 62, "zcode": "PLAN", "cursor": "ULTRA"}
+        missed = {"codex": None, "grok": None, "agy": None, "zcode": None, "cursor": None}
+        kept = keep_known(previous, missed)
+        self.assertEqual(kept, previous)
+        changed = keep_known(kept, {"codex": 8, "agy": None, "cursor": "OFF"})
+        self.assertEqual(changed["codex"], 8)
+        self.assertEqual(changed["agy"], 62)
+        self.assertEqual(changed["cursor"], "OFF")
+        self.assertEqual(changed["zcode"], "PLAN")
+
+    def test_task_counts_and_completion_name(self):
+        self.assertEqual(task_alias("/Users/me/Desktop/ESP32"), "ESP32")
+        self.assertEqual(task_alias("/tmp/项目"), "task")
+        records = [
+            {
+                "pid": 7,
+                "command": "/opt/cursor-agent --worker-dir /Users/me/Desktop/ESP32 --api-key REDACTED",
+            },
+            {"pid": 8, "command": "/bin/agy --hub --hub-port=1"},
+            {"pid": 9, "command": "/bin/zcode-cli"},
+            {"pid": 10, "command": "/bin/zcode-cli"},
+            {"pid": 11, "command": "/bin/codex --listen unix://daemon"},
+        ]
+        cwds = {9: "/tmp/plugin-workspace", 10: "/work/macOSandIOS"}
+        grok = {"sess-1": "wechat_cli", "sess-2": "wechat_cli"}
+        installed = {"cursor", "agy", "zcode", "codex", "grok", "claude", "omp"}
+        found = select_tasks(records, cwds, grok, installed)
+        self.assertEqual(found["cursor"], {"7": "ESP32"})
+        self.assertEqual(found["agy"], {})
+        self.assertEqual(found["zcode"], {"10": "macOSandIOS"})
+        self.assertEqual(found["codex"], {})
+        self.assertEqual(len(found["grok"]), 2)
+        self.assertNotIn("REDACTED", str(found))
+        missed = select_tasks(records, None, grok, installed)
+        self.assertNotIn("zcode", missed)
+        self.assertIn("cursor", missed)
+        done = finished_task(found, {"cursor": {}, "zcode": found["zcode"]})
+        self.assertEqual(done["cursor"], "ESP32")
+        self.assertNotIn("zcode", done)
+        kept = finished_task({"cursor": {"7": "ESP32"}}, {})
+        self.assertEqual(kept, {})
+        rows, counts = build_rows(
+            {},
+            {"cursor": "running", "codex": "idle"},
+            tasks={"cursor": found["cursor"], "codex": {}},
+            notices={"cursor": "ESP32"},
+        )
+        cursor = rows[3]
+        self.assertEqual(cursor["n"], 1)
+        self.assertEqual(cursor["done"], "ESP32")
+        self.assertEqual(counts["running"], 1)
+        text = format_snapshot(roster_snapshot(rows, counts, "host-demo-1", 1))
+        self.assertIn("完成:ESP32", text)
+        self.assertIn("1个", text)
 
 
 if __name__ == "__main__":

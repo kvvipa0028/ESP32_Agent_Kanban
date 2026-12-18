@@ -19,18 +19,33 @@ class PacedSerial:
         self.chunk = chunk
         self.gap = gap
 
+    def drain(self) -> None:
+        raw = self.raw
+        waiting = getattr(raw, "in_waiting", None)
+        read = getattr(raw, "read", None)
+        if waiting is None or read is None:
+            return
+        try:
+            count = waiting() if callable(waiting) else int(waiting)
+            if count > 0:
+                read(count)
+        except Exception:
+            return
+
     def write(self, data: bytes) -> int:
         import time
 
         view = bytes(data)
         offset = 0
         while offset < len(view):
+            self.drain()
             piece = view[offset : offset + self.chunk]
             self.raw.write(piece)
             self.raw.flush()
             offset += len(piece)
             if offset < len(view):
                 time.sleep(self.gap)
+        self.drain()
         return len(view)
 
     def flush(self) -> None:
@@ -69,6 +84,18 @@ class SerialLink:
                 error = exc
                 self._drop()
         raise SerialError("串口发送失败") from error
+
+    def drain(self) -> None:
+        ser = self._ser
+        if ser is None:
+            return
+        drain = getattr(ser, "drain", None)
+        if not callable(drain):
+            return
+        try:
+            drain()
+        except Exception:
+            return
 
     def close(self) -> None:
         self._drop()

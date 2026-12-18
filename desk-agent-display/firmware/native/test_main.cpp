@@ -324,6 +324,20 @@ static void test_roster_pct_and_idle(void) {
   CHECK(strcmp(live.rows[3].state_zh, "未接入") == 0);
   CHECK(strcmp(live.rows[4].state_zh, "进行中") == 0);
   CHECK(live.rows[4].pct == 4);
+  CHECK(live.rows[0].active == 0);
+  CHECK(live.rows[0].done[0] == '\0');
+
+  const char* counted =
+      "{\"v\":1,\"boot_id\":\"host-look-1\",\"seq\":2,\"counts\":{\"running\":1,\"attention\":0,"
+      "\"ended\":0},\"rows\":["
+      "{\"key\":\"cursor:local:board\",\"agent\":\"cursor\",\"label\":\"Cursor\",\"state\":\"running\","
+      "\"n\":2,\"done\":\"ESP32\"}"
+      "]}\n";
+  CHECK(push_str(&engine, counted, 20).accepted);
+  View tasks = engine.view(20);
+  CHECK(tasks.row_count == 1);
+  CHECK(tasks.rows[0].active == 2);
+  CHECK(strcmp(tasks.rows[0].done, "ESP32") == 0);
 }
 
 int main(int argc, char** argv) {
